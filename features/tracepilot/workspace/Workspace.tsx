@@ -136,6 +136,7 @@ function OverviewView({ selectedId, projectId, analysis }: { selectedId: string;
           </button>
         </div>
         <RelationGraph
+          key={analysis?.id ?? "default-project"}
           selectedId={selectedNode.id}
           nodes={importedGraph?.nodes}
           edges={importedGraph?.edges}

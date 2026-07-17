@@ -149,7 +149,7 @@ test("uses only real source files and keeps flow-node ids stable across review c
   });
 });
 
-test("adds evidence-backed order only within one source and keeps dense labels vertical", () => {
+test("keeps same-source order in node evidence without adding visual sequence edges", () => {
   const analysis = createAnalysis({
     sourceFiles: ["notes/a.md", "notes/b.md"],
     findings: [
@@ -159,17 +159,12 @@ test("adds evidence-backed order only within one source and keeps dense labels v
     ],
   });
   const graph = buildImportedGraph(analysis);
-  const orderedEdges = graph.edges.filter((edge) => edge.label === "同源记录顺序");
+  const directionNode = graph.nodes.find((node) => node.label === "确定导入边界");
+  const nextNode = graph.nodes.find((node) => node.label === "补充回归测试");
 
-  assert.equal(orderedEdges.length, 1);
-  assert.equal(
-    graph.nodes.find((node) => node.id === orderedEdges[0].from)?.label,
-    "确定导入边界",
-  );
-  assert.equal(
-    graph.nodes.find((node) => node.id === orderedEdges[0].to)?.label,
-    "补充回归测试",
-  );
+  assert.ok(!graph.edges.some((edge) => edge.label === "同源记录顺序"));
+  assert.ok(directionNode?.evidence?.includes("同源记录 1/2"));
+  assert.ok(nextNode?.evidence?.includes("同源记录 2/2"));
   graph.nodes
     .filter((node) => node.stageId === "direction" || node.stageId === "outcome")
     .forEach((node) => assert.ok(node.labelPosition === "above" || node.labelPosition === "below"));
@@ -214,4 +209,15 @@ test("keeps layout deterministic and folds oversized projects", () => {
     + IMPORTED_GRAPH_LIMITS.moduleNodes
     + IMPORTED_GRAPH_LIMITS.openLoopNodes);
   assertGraphIntegrity(first);
+});
+
+test("keeps the full graph within the compact readability budget", () => {
+  assert.deepEqual(IMPORTED_GRAPH_LIMITS, {
+    sourceNodes: 3,
+    moduleNodes: 4,
+    decisionNodes: 2,
+    openLoopNodes: 3,
+    errorNodes: 2,
+    abandonedNodes: 2,
+  });
 });

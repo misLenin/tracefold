@@ -212,8 +212,10 @@ test("explains the imported graph stages and selected node flow", async () => {
   const relationGraph = await readFile(new URL("../features/tracepilot/workspace/RelationGraph.tsx", import.meta.url), "utf8");
 
   assert.match(relationGraph, /项目流程图/);
-  assert.match(relationGraph, /当前工作/);
-  assert.match(relationGraph, /同源记录顺序/);
+  assert.match(relationGraph, /stages\.length > 0 \? "path" : "all"/);
+  assert.match(relationGraph, /label: "当前"[\s\S]*label: "结构"[\s\S]*label: "展开全部"/);
+  assert.doesNotMatch(relationGraph, /fillText\(edge\.label/);
+  assert.match(relationGraph, /if \(stages\.length === 0\)/);
   assert.match(relationGraph, /className="tp-space-stage-guides"/);
   assert.match(relationGraph, /activeStage\.index[\s\S]*activeStage\.label/);
   assert.match(relationGraph, /图中位置/);
@@ -221,7 +223,7 @@ test("explains the imported graph stages and selected node flow", async () => {
   assert.match(relationGraph, /明确关联/);
   assert.match(relationGraph, /左至右阅读/);
   assert.match(relationGraph, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(relationGraph, /\.tp-space-stage-guides\s*\{[^}]*height:\s*62px/s);
+  assert.match(relationGraph, /\.tp-space-stage-guides\s*\{[^}]*height:\s*48px/s);
   assert.match(relationGraph, /background:\s*linear-gradient\(180deg,[^;]+transparent\)/s);
 });
 

@@ -21,12 +21,12 @@ export const IMPORTED_GRAPH_STAGES: readonly RelationGraphStage[] = [
 ];
 
 export const IMPORTED_GRAPH_LIMITS = {
-  sourceNodes: 6,
-  moduleNodes: 7,
-  decisionNodes: 4,
-  openLoopNodes: 4,
-  errorNodes: 3,
-  abandonedNodes: 3,
+  sourceNodes: 3,
+  moduleNodes: 4,
+  decisionNodes: 2,
+  openLoopNodes: 3,
+  errorNodes: 2,
+  abandonedNodes: 2,
 } as const;
 
 const FINDING_META: Record<ImportFindingKind, {
@@ -98,12 +98,12 @@ function compact(value: string, maximum = 26) {
 
 function sourceDisplayName(value: string) {
   const segments = value.replace(/\\/gu, "/").split("/").filter(Boolean);
-  return compact(segments.slice(-2).join("/") || value, 28);
+  return compact(segments.slice(-2).join("/") || value, 22);
 }
 
 function findingDisplayName(finding: ImportFinding) {
   const withoutCategory = finding.title.replace(/^[^·]{1,18}·\s*/u, "").trim();
-  return compact(withoutCategory || finding.excerpt, 30);
+  return compact(withoutCategory || finding.excerpt, 20);
 }
 
 function laneY(index: number, count: number, minimum = 92, maximum = 566) {
@@ -217,7 +217,7 @@ export function buildImportedGraph(
 
   nodes.push({
     id: projectRootId,
-    label: compact(analysis.projectTitle, 30),
+    label: compact(analysis.projectTitle, 24),
     detail: `${analysis.fileCount} 个来源 · ${analysis.modules.length} 个模块 · ${activeFindings.length} 条线索`,
     description: analysis.importMode === "project"
       ? "这是本次导入的项目入口。右侧分支只展示能够回溯到真实文件或记录的结构与状态线索。"
@@ -235,10 +235,12 @@ export function buildImportedGraph(
     stageId: "source",
   });
 
+  const activeSourceNames = new Set(activeFindings.map((finding) => finding.source));
   const sourceNames = unique([
-    ...analysis.sourceFiles,
+    ...analysis.sourceFiles.filter((sourceName) => activeSourceNames.has(sourceName)),
     ...analysis.modules.map((module) => module.source),
     ...activeFindings.map((finding) => finding.source),
+    ...analysis.sourceFiles,
   ]);
   const sourceBounds = boundedItems(sourceNames, IMPORTED_GRAPH_LIMITS.sourceNodes);
   const collapsedSourceNames = new Set(sourceBounds.hidden);
@@ -312,7 +314,7 @@ export function buildImportedGraph(
     const sourceId = sourceFor(module.source, sourceNodeIds, collapsedSourceNames, collapsedSourceId);
     nodes.push({
       id,
-      label: compact(module.title, 28),
+      label: compact(module.title, 22),
       detail: `结构线索 · ${sourceDisplayName(module.source)}`,
       description: "该模块来自标题、目录或文件名等结构信号，尚不代表系统已经理解其代码语义或真实依赖。",
       evidence: [module.source],
@@ -385,8 +387,6 @@ export function buildImportedGraph(
   );
   let decisionIndex = 0;
   let outcomeIndex = 0;
-  const visibleFindingNodes: Array<{ id: string; finding: ImportFinding }> = [];
-
   const addFindingNode = (finding: ImportFinding) => {
     const meta = FINDING_META[finding.kind];
     const id = nodeId("finding", `${finding.id}|${finding.source}|${finding.title}`);
@@ -402,7 +402,10 @@ export function buildImportedGraph(
       label: findingDisplayName(finding),
       detail: `${finding.confidence === "explicit" ? "明确表达" : "可能相关"} · ${findingStatusLabel(finding, disposition)}`,
       description: finding.excerpt,
-      evidence: findingEvidence(finding),
+      evidence: [
+        ...findingEvidence(finding),
+        `同源记录 ${analysis.findings.filter((item) => item.source === finding.source).indexOf(finding) + 1}/${analysis.findings.filter((item) => item.source === finding.source).length}`,
+      ],
       nextAction: meta.nextAction,
       type: meta.type,
       typeLabel: meta.typeLabel,
@@ -413,7 +416,7 @@ export function buildImportedGraph(
       z: stableDepth(id),
       labelPosition: position.labelPosition,
       stageId: meta.stageId,
-      isPrimaryPath: finding.kind === "decision" || finding.kind === "open_loop",
+      isPrimaryPath: finding.kind === "decision" || finding.kind === "open_loop" || finding.kind === "error",
     });
     const sourceId = sourceFor(finding.source, sourceNodeIds, collapsedSourceNames, collapsedSourceId);
     const from = sourceId ?? projectRootId;
@@ -424,7 +427,6 @@ export function buildImportedGraph(
       label: sourceId ? meta.edgeLabel : "未归属来源",
       bend: (positionIndex % 3 - 1) * 10,
     });
-    visibleFindingNodes.push({ id, finding });
   };
 
   const addFindingCluster = (kind: ImportFindingKind, hidden: readonly ImportFinding[]) => {
@@ -453,7 +455,7 @@ export function buildImportedGraph(
       z: stableDepth(id),
       labelPosition: position.labelPosition,
       stageId: meta.stageId,
-      isPrimaryPath: kind === "decision" || kind === "open_loop",
+      isPrimaryPath: kind === "decision" || kind === "open_loop" || kind === "error",
     });
     edges.push({
       id: edgeId(projectRootId, id, "折叠线索"),
@@ -468,29 +470,6 @@ export function buildImportedGraph(
   outcomeGroups.forEach((group) => {
     group.visible.forEach((finding) => addFindingNode(finding));
     addFindingCluster(group.kind, group.hidden);
-  });
-
-  const findingOrder = new Map(analysis.findings.map((finding, index) => [finding, index] as const));
-  const visibleBySource = new Map<string, Array<{ id: string; finding: ImportFinding }>>();
-  visibleFindingNodes.forEach((item) => {
-    const sourceItems = visibleBySource.get(item.finding.source) ?? [];
-    sourceItems.push(item);
-    visibleBySource.set(item.finding.source, sourceItems);
-  });
-  visibleBySource.forEach((sourceItems) => {
-    sourceItems
-      .sort((left, right) => (findingOrder.get(left.finding) ?? 0) - (findingOrder.get(right.finding) ?? 0))
-      .forEach((item, index, orderedItems) => {
-        if (index === 0) return;
-        const previous = orderedItems[index - 1];
-        edges.push({
-          id: edgeId(previous.id, item.id, "同源记录顺序"),
-          from: previous.id,
-          to: item.id,
-          label: "同源记录顺序",
-          bend: index % 2 === 0 ? 16 : -16,
-        });
-      });
   });
 
   return { nodes, edges, stages: IMPORTED_GRAPH_STAGES };
