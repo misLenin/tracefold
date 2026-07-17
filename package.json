@@ -1,0 +1,47 @@
+{
+  "name": "tracefold-app",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "node scripts/dev-web.mjs",
+    "dev:companion": "node --experimental-strip-types --experimental-specifier-resolution=node scripts/companion-server.mjs",
+    "build": "vinext build",
+    "start": "vinext start",
+    "test": "npm run build && node --experimental-strip-types --experimental-specifier-resolution=node --test tests/*.test.mjs && npm run test:companion",
+    "test:companion": "node --experimental-strip-types --experimental-specifier-resolution=node scripts/companion-selftest.mjs",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "next": "16.2.6",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.45.0",
+    "@tailwindcss/postcss": "4.2.1",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.2",
+    "@vitejs/plugin-rsc": "0.5.26",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.2.6",
+    "postcss": "8.5.19",
+    "react-server-dom-webpack": "19.2.6",
+    "tailwindcss": "4.2.1",
+    "typescript": "5.9.3",
+    "vinext": "0.0.50",
+    "vite": "^8.1.5",
+    "wrangler": "^4.111.0"
+  },
+  "overrides": {
+    "postcss": "$postcss"
+  },
+  "type": "module"
+}
