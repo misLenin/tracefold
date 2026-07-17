@@ -3057,18 +3057,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-.local-demo-link {
-  margin-top: 12px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: #777777;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.local-demo-link:hover { color: #d0d0d0; }
-
 .import-progress-track.is-indeterminate i {
   width: 28%;
   animation: tracepilot-scan 1.25s ease-in-out infinite;

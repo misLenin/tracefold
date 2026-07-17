@@ -14,11 +14,9 @@ import { AppChrome } from "../AppChrome";
 import { useDemoSession } from "../demo/DemoSessionProvider";
 import {
   RelationGraph,
-  type RelationGraphEdge,
-  type RelationGraphNode,
-  type RelationGraphStage,
   TRACEPILOT_RELATION_NODES,
 } from "./RelationGraph";
+import { buildImportedGraph } from "./imported-graph";
 
 const importedFindingLabels: Record<ImportFindingKind, string> = {
   decision: "当前方向",
@@ -41,29 +39,6 @@ const importedFindingAction: Record<ImportFindingKind, string> = {
   error: "保留为项目经验",
 };
 
-function findingExcerpt(
-  analysis: ImportedProjectAnalysis,
-  kind: ImportFindingKind,
-  dispositions: Readonly<Record<string, FindingDisposition>> = {},
-) {
-  return analysis.findings.find((item) => item.kind === kind && dispositions[item.id] !== "ignored")?.excerpt;
-}
-
-function findingEvidence(
-  analysis: ImportedProjectAnalysis,
-  kind: ImportFindingKind,
-  dispositions: Readonly<Record<string, FindingDisposition>> = {},
-) {
-  const evidence = analysis.findings
-    .filter((item) => item.kind === kind && dispositions[item.id] !== "ignored")
-    .slice(0, 3)
-    .map((item) => item.excerpt);
-  if (evidence.length > 0) return evidence;
-  return analysis.findings.some((item) => item.kind === kind)
-    ? ["这一类自动识别结果已全部忽略"]
-    : ["本次导入未识别到明确记录"];
-}
-
 function findingReviewCounts(
   analysis: ImportedProjectAnalysis,
   kind: ImportFindingKind,
@@ -73,193 +48,6 @@ function findingReviewCounts(
   const kept = findings.filter((finding) => dispositions[finding.id] === "kept").length;
   const ignored = findings.filter((finding) => dispositions[finding.id] === "ignored").length;
   return { total: findings.length, kept, ignored, pending: findings.length - kept - ignored };
-}
-
-function findingCountDetail(
-  analysis: ImportedProjectAnalysis,
-  kind: ImportFindingKind,
-  dispositions: Readonly<Record<string, FindingDisposition>>,
-) {
-  const counts = findingReviewCounts(analysis, kind, dispositions);
-  if (counts.kept + counts.ignored === 0) return `${counts.total} 条 · 待确认`;
-  return `${counts.kept} 保留 · ${counts.pending} 待确认 · ${counts.ignored} 忽略`;
-}
-
-const IMPORTED_GRAPH_STAGES: readonly RelationGraphStage[] = [
-  { id: "source", index: "01", label: "项目现状", description: "现在处于什么状态" },
-  { id: "structure", index: "02", label: "当前与下一步", description: "现在怎么做，接下来做什么" },
-  { id: "findings", index: "03", label: "经验与避坑", description: "问题、失败与已停止方向" },
-  { id: "review", index: "04", label: "继续工作", description: "带着状态与来源继续项目" },
-];
-
-function buildImportedGraph(
-  analysis: ImportedProjectAnalysis,
-  dispositions: Readonly<Record<string, FindingDisposition>>,
-): {
-  nodes: RelationGraphNode[];
-  edges: RelationGraphEdge[];
-  stages: readonly RelationGraphStage[];
-} {
-  const isProjectImport = analysis.importMode === "project";
-  const moduleNames = analysis.aiOverview?.keyThemes.length
-    ? analysis.aiOverview.keyThemes
-    : analysis.modules.map((module) => module.title);
-  const moduleSummary = moduleNames.length > 8
-    ? `${moduleNames.slice(0, 8).join("、")}，另有 ${moduleNames.length - 8} 个`
-    : moduleNames.join("、");
-  const ignoredFindingCount = analysis.findings.filter((finding) => dispositions[finding.id] === "ignored").length;
-  const nodes: RelationGraphNode[] = [
-    {
-      id: "import-source",
-      label: "项目现状",
-      detail: `${analysis.modules.length} 个模块 · ${analysis.findings.length - ignoredFindingCount} 条可用线索`,
-      description: analysis.aiOverview?.summary ?? (isProjectImport
-        ? `已从 ${analysis.fileCount} 个本地项目文件中整理出结构、当前方向、下一步与项目经验。`
-        : `已从 ${analysis.messageCount} 条消息中整理出当前方向、下一步与项目经验。`),
-      evidence: [analysis.sourceLabel, `${analysis.fileCount} 个来源`],
-      nextAction: analysis.aiOverview?.nextSteps[0] ?? "先查看下一步，再按需回到来源核对原文。",
-      type: "evidence",
-      status: "active",
-      x: 108,
-      y: 324,
-      z: 90,
-      labelPosition: "right",
-      stageId: "source",
-    },
-    {
-      id: "conversation-structure",
-      label: "项目模块",
-      detail: `${analysis.modules.length} 个模块`,
-      description: moduleNames.length > 0
-        ? moduleSummary
-        : "尚未从目录、文件名或对话主题中整理出稳定的项目模块。",
-      evidence: isProjectImport
-        ? [analysis.projectTitle, `纳入 ${analysis.fileCount} 个项目文件`]
-        : [`人类消息 ${analysis.humanMessageCount}`, `AI 消息 ${analysis.assistantMessageCount}`],
-      nextAction: "选择模块，查看与它相关的方向、下一步和项目经验。",
-      type: "module",
-      status: "pending",
-      x: 354,
-      y: 212,
-      z: -54,
-      labelPosition: "above",
-      stageId: "structure",
-    },
-    {
-      id: "import-decisions",
-      label: "当前方向",
-      detail: findingCountDetail(analysis, "decision", dispositions),
-      description: findingExcerpt(analysis, "decision", dispositions) ?? "尚未发现明确的方案选择或当前规则。",
-      evidence: findingEvidence(analysis, "decision", dispositions),
-      nextAction: "确认哪些方向仍然有效；被后续方案替代的内容转入历史脉络。",
-      type: "decision",
-      status: "pending",
-      x: 510,
-      y: 112,
-      z: -96,
-      labelPosition: "right",
-      stageId: "structure",
-    },
-    {
-      id: "import-errors",
-      label: "已知问题",
-      detail: findingCountDetail(analysis, "error", dispositions),
-      description: findingExcerpt(analysis, "error", dispositions) ?? "尚未发现明确的失败、报错或未生效记录。",
-      evidence: findingEvidence(analysis, "error", dispositions),
-      nextAction: "补充是否已解决和解决办法；未解决的问题转入下一步。",
-      type: "failure",
-      status: "pending",
-      x: 914,
-      y: 214,
-      z: 30,
-      labelPosition: "right",
-      stageId: "findings",
-    },
-    {
-      id: "import-abandoned",
-      label: "已停止方向",
-      detail: findingCountDetail(analysis, "abandoned", dispositions),
-      description: findingExcerpt(analysis, "abandoned", dispositions) ?? "尚未发现明确取消、暂停或被替代的路线。",
-      evidence: findingEvidence(analysis, "abandoned", dispositions),
-      nextAction: "补充停止原因和替代方案，避免旧路线被重新启动。",
-      type: "decision",
-      status: "pending",
-      x: 914,
-      y: 430,
-      z: 82,
-      labelPosition: "right",
-      stageId: "findings",
-    },
-    {
-      id: "import-open-loops",
-      label: "下一步",
-      detail: findingCountDetail(analysis, "open_loop", dispositions),
-      description: findingExcerpt(analysis, "open_loop", dispositions) ?? "尚未发现明确的待办、阻塞或待确认事项。",
-      evidence: findingEvidence(analysis, "open_loop", dispositions),
-      nextAction: "选择最优先的一项，并补充负责人、完成条件和阻塞原因。",
-      type: "open_loop",
-      status: "pending",
-      x: 510,
-      y: 520,
-      z: -36,
-      labelPosition: "right",
-      stageId: "structure",
-    },
-    {
-      id: "import-review",
-      label: "经验与避坑",
-      detail: `${analysis.counts.error + analysis.counts.abandoned} 条记录`,
-      description: "把已知问题和已停止方向留作项目记忆，让下一位人类或 Agent 不必重新踩坑、重新讨论。",
-      evidence: analysis.aiOverview
-        ? ["本地规则预处理", "AI 深度整理已完成"]
-        : ["解析器 local-rules-v1", "未调用大模型"],
-      nextAction: "确认问题是否解决、旧方向为何停止；有价值的经验可以直接随项目导出。",
-      type: "module",
-      status: "pending",
-      x: 734,
-      y: 322,
-      z: 74,
-      labelPosition: "above",
-      stageId: "review",
-    },
-    {
-      id: "import-export",
-      label: "继续工作",
-      detail: "Agent / Obsidian",
-      description: "把当前方向、下一步、经验与来源生成可继续工作的 Agent 或 Obsidian 交接包。",
-      evidence: ["Agent 接力包", "Obsidian Vault"],
-      nextAction: "选择交给下一位 Agent，或导出为 Obsidian 项目仓库。",
-      type: "module",
-      status: "active",
-      x: 1138,
-      y: 322,
-      z: -18,
-      labelPosition: "left",
-      stageId: "review",
-    },
-  ];
-  const edges: RelationGraphEdge[] = [
-    { id: "state-modules", from: "import-source", to: "conversation-structure", label: "包含模块" },
-    { id: "state-direction", from: "import-source", to: "import-decisions", label: "现在怎么做", bend: -12 },
-    { id: "state-next", from: "import-source", to: "import-open-loops", label: "接下来做什么", bend: 12 },
-    { id: "state-memory", from: "import-source", to: "import-review", label: "保留项目经验", bend: 24 },
-    { id: "memory-errors", from: "import-review", to: "import-errors", label: "已知问题", bend: -8 },
-    { id: "memory-stopped", from: "import-review", to: "import-abandoned", label: "已停止方向", bend: 8 },
-    { id: "direction-handoff", from: "import-decisions", to: "import-export", label: "带上当前方向", bend: -34 },
-    { id: "next-handoff", from: "import-open-loops", to: "import-export", label: "带上下一步", bend: 34 },
-    { id: "memory-handoff", from: "import-review", to: "import-export", label: "带上项目经验" },
-  ];
-  const visibleNodeIds = new Set([
-    "import-source",
-    "conversation-structure",
-    "import-decisions",
-    "import-open-loops",
-    "import-review",
-    "import-errors",
-    "import-abandoned",
-    "import-export",
-  ]);
-  return { nodes: nodes.filter((node) => visibleNodeIds.has(node.id)), edges, stages: IMPORTED_GRAPH_STAGES };
 }
 
 function WorkspaceNavigation({ view, projectId, analysis }: { view: string; projectId: string; analysis?: ImportedProjectAnalysis | null }) {
@@ -352,7 +140,7 @@ function OverviewView({ selectedId, projectId, analysis }: { selectedId: string;
           nodes={importedGraph?.nodes}
           edges={importedGraph?.edges}
           stages={importedGraph?.stages}
-          ariaLabel={analysis ? `${analysis.projectTitle} 项目状态图` : "Factor Factory 项目空间图"}
+          ariaLabel={analysis ? `${analysis.projectTitle} 项目流程图` : "Factor Factory 项目空间图"}
           onSelect={(id) => router.replace(`/projects/${projectId}?view=overview&node=${id}`)}
         />
       </section>

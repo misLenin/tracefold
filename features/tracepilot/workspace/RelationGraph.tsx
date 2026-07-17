@@ -47,6 +47,12 @@ export interface RelationGraphNode {
   labelPosition?: RelationGraphLabelPosition;
   /** Optional semantic stage used by imported-project flow maps. */
   stageId?: string;
+  /** User-facing semantic label when the generic visual type is too broad. */
+  typeLabel?: string;
+  /** User-facing review label kept separate from the visual status token. */
+  statusLabel?: string;
+  /** Marks nodes that belong to the graph's primary traceable path. */
+  isPrimaryPath?: boolean;
 }
 
 export interface RelationGraphEdge {
@@ -381,12 +387,8 @@ const STATUS_LABELS: Record<RelationGraphNodeStatus, string> = {
 };
 
 function displayTypeLabel(node: RelationGraphNode) {
+  if (node.typeLabel) return node.typeLabel;
   if (!node.stageId) return TYPE_LABELS[node.type];
-  if (node.id === "import-source") return "概览";
-  if (node.id === "conversation-structure") return "模块";
-  if (node.id === "import-review") return "项目记忆";
-  if (node.id === "import-export") return "交接";
-  if (node.id === "import-abandoned") return "历史";
   if (node.type === "decision") return "方向";
   if (node.type === "open_loop") return "行动";
   if (node.type === "failure") return "问题";
@@ -394,6 +396,7 @@ function displayTypeLabel(node: RelationGraphNode) {
 }
 
 function displayStatusLabel(node: RelationGraphNode) {
+  if (node.statusLabel) return node.statusLabel;
   if (!node.stageId) return STATUS_LABELS[node.status];
   if (node.status === "pending") return "待确认";
   if (node.status === "active") return "可继续";
@@ -508,14 +511,15 @@ export function RelationGraph({
     if (filter === "all") return new Set(nodes.map((node) => node.id));
     if (filter === "path") {
       if (stages.length > 0) {
-        const projectStatePath = new Set([
-          "import-source",
-          "import-decisions",
-          "import-open-loops",
-          "import-review",
-          "import-export",
-        ]);
-        return new Set(nodes.filter((node) => projectStatePath.has(node.id)).map((node) => node.id));
+        const primaryNodes = nodes.filter((node) => node.isPrimaryPath);
+        const configuredPath = primaryNodes.length > 0
+          ? primaryNodes
+          : nodes.filter((node) => node.stageId === "structure");
+        const context = connectedContext(new Set(configuredPath.map((node) => node.id)), edges);
+        nodes
+          .filter((node) => node.typeLabel === "项目")
+          .forEach((node) => context.add(node.id));
+        return context;
       }
       const configuredPath = nodes.filter((node) => MAIN_PATH_IDS.has(node.id));
       const pathNodes = configuredPath.length > 0
@@ -784,22 +788,22 @@ export function RelationGraph({
   const relationCount = activeId
     ? visibleEdges.filter((edge) => edge.from === activeId || edge.to === activeId).length
     : 0;
-  const upstreamNodes = activeId
+  const upstreamRelations = activeId
     ? visibleEdges
       .filter((edge) => edge.to === activeId)
-      .map((edge) => nodeById.get(edge.from))
-      .filter((node): node is RelationGraphNode => Boolean(node))
+      .map((edge) => ({ edge, node: nodeById.get(edge.from) }))
+      .filter((relation): relation is { edge: RelationGraphEdge; node: RelationGraphNode } => Boolean(relation.node))
     : [];
-  const downstreamNodes = activeId
+  const downstreamRelations = activeId
     ? visibleEdges
       .filter((edge) => edge.from === activeId)
-      .map((edge) => nodeById.get(edge.to))
-      .filter((node): node is RelationGraphNode => Boolean(node))
+      .map((edge) => ({ edge, node: nodeById.get(edge.to) }))
+      .filter((relation): relation is { edge: RelationGraphEdge; node: RelationGraphNode } => Boolean(relation.node))
     : [];
   const filterOptions = stages.length > 0
     ? [
         { id: "all" as const, label: "全部" },
-        { id: "path" as const, label: "主线" },
+        { id: "path" as const, label: "当前工作" },
         { id: "decision_failure" as const, label: "方向与问题" },
         { id: "open_loop" as const, label: "下一步" },
       ]
@@ -811,8 +815,8 @@ export function RelationGraph({
 
       <header className="tp-space-header">
         <div className="tp-space-title">
-          <span className="tp-space-kicker">{stages.length > 0 ? "项目状态 01—04" : "RELATION MAP"}</span>
-          <strong>{stages.length > 0 ? "项目状态图" : "项目空间图"}</strong>
+          <span className="tp-space-kicker">{stages.length > 0 ? "项目脉络 01—04" : "RELATION MAP"}</span>
+          <strong>{stages.length > 0 ? "项目流程图" : "项目空间图"}</strong>
           <small>{visibleNodes.length} 个节点 · {visibleEdges.length} 条关系</small>
         </div>
         <div className="tp-space-filters" role="group" aria-label="筛选项目节点">
@@ -933,15 +937,19 @@ export function RelationGraph({
               <p className="tp-space-description">{activeNode.description ?? activeNode.detail}</p>
               {activeStage && (
                 <section className="tp-space-flow-context">
-                  <span>{stages.length > 0 ? "状态位置" : "流程位置"}</span>
+                  <span>{stages.length > 0 ? "图中位置" : "流程位置"}</span>
                   <p>{activeStage.description}</p>
                   <div>
-                    <small>{stages.length > 0 ? "来自" : "上游"}</small>
-                    <b>{upstreamNodes.length > 0 ? upstreamNodes.map((node) => node.label).join("、") : stages.length > 0 ? "项目入口" : "流程起点"}</b>
+                    <small>{stages.length > 0 ? "依据来自" : "上游"}</small>
+                    <b>{upstreamRelations.length > 0
+                      ? upstreamRelations.map(({ edge, node }) => `${node.label}${edge.label ? `（${edge.label}）` : ""}`).join("、")
+                      : stages.length > 0 ? "项目入口" : "流程起点"}</b>
                   </div>
                   <div>
-                    <small>{stages.length > 0 ? "关联到" : "下游"}</small>
-                    <b>{downstreamNodes.length > 0 ? downstreamNodes.map((node) => node.label).join("、") : stages.length > 0 ? "交接终点" : "流程终点"}</b>
+                    <small>{stages.length > 0 ? "明确关联" : "下游"}</small>
+                    <b>{downstreamRelations.length > 0
+                      ? downstreamRelations.map(({ edge, node }) => `${node.label}${edge.label ? `（${edge.label}）` : ""}`).join("、")
+                      : stages.length > 0 ? "暂无可证明的下游关系" : "流程终点"}</b>
                   </div>
                 </section>
               )}
@@ -978,9 +986,9 @@ export function RelationGraph({
         <div className="tp-space-legend" aria-label="节点类型图例">
           {stages.length > 0 ? (
             <>
-              <span><i className="tp-space-legend-dot tp-space-legend-dot--evidence" />概览</span>
-              <span><i className="tp-space-legend-dot tp-space-legend-dot--module" />模块与交接</span>
-              <span><i className="tp-space-legend-dot tp-space-legend-dot--decision" />方向与历史</span>
+              <span><i className="tp-space-legend-dot tp-space-legend-dot--evidence" />项目与来源</span>
+              <span><i className="tp-space-legend-dot tp-space-legend-dot--module" />项目模块</span>
+              <span><i className="tp-space-legend-dot tp-space-legend-dot--decision" />方向与停止</span>
               <span><i className="tp-space-legend-dot tp-space-legend-dot--failure" />已知问题</span>
               <span><i className="tp-space-legend-dot tp-space-legend-dot--open_loop" />下一步</span>
             </>
@@ -989,7 +997,7 @@ export function RelationGraph({
           ))}
           {stages.length > 0 && <span className="tp-space-flow-legend"><i>01</i> 左至右阅读 <b>04</b></span>}
         </div>
-        <p className="tp-space-hint">悬停预览 · 点击固定并查看上下游 · 滚轮缩放</p>
+        <p className="tp-space-hint">悬停预览 · 点击回溯来源 · 仅“同源记录顺序”表示先后，连线不自动代表因果</p>
       </footer>
     </section>
   );

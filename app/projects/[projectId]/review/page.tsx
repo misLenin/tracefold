@@ -1,8 +1,17 @@
 import type { Metadata } from "next";
-import { ReviewPage } from "../../../../features/tracepilot/review/ReviewPage";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "高影响判断审核" };
+export const metadata: Metadata = { title: "项目记录" };
 
-export default function ProjectReviewPage() {
-  return <ReviewPage />;
+export default async function ProjectReviewPage({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}) {
+  const { projectId } = await params;
+  if (!projectId.startsWith("import-")) {
+    redirect("/projects/new?step=import");
+  }
+
+  redirect(`/projects/${encodeURIComponent(projectId)}?view=overview&node=import-source`);
 }
