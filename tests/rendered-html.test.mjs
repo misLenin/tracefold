@@ -26,22 +26,33 @@ test("root opens the Tracefold import flow", async () => {
   assert.equal(`${location.pathname}${location.search}`, "/projects/new?step=import");
 });
 
-test("server-renders the six-screen product routes", async () => {
-  const cases = [
-    ["/projects/new?step=import", /选择项目来源/],
-    ["/projects/new?step=scope", /确认分析范围/],
-    ["/projects/factor-factory/review?case=auto-submit-policy", /一次确认一个判断/],
-    ["/projects/factor-factory?view=overview&node=correlation", /评测链路可用，准入仍被阻塞/],
-    ["/projects/factor-factory?view=replay&event=human-confirmed", /自动评测 \+ 人工最终提交/],
-    ["/projects/factor-factory/export?format=agent", /这份项目状态，下一步交给谁/],
-  ];
-
-  for (const [pathname, expected] of cases) {
+test("renders only the real import entry and fails closed for legacy sample routes", async () => {
+  for (const pathname of ["/projects/new?step=import", "/projects/new?step=scope"]) {
     const response = await render(pathname);
     assert.equal(response.status, 200, pathname);
-    assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i, pathname);
-    assert.match(await response.text(), expected, pathname);
+    assert.match(await response.text(), /选择项目来源/, pathname);
   }
+
+  for (const pathname of [
+    "/projects/factor-factory",
+    "/projects/anything",
+    "/projects/factor-factory/export?format=agent",
+    "/projects/anything/export?format=obsidian",
+    "/projects/factor-factory/review",
+  ]) {
+    const response = await render(pathname);
+    assert.equal(response.status, 307, pathname);
+    const location = new URL(response.headers.get("location"), "http://localhost");
+    assert.equal(`${location.pathname}${location.search}`, "/projects/new?step=import", pathname);
+  }
+
+  const importedReview = await render("/projects/import-stale/review");
+  assert.equal(importedReview.status, 307);
+  const importedReviewLocation = new URL(importedReview.headers.get("location"), "http://localhost");
+  assert.equal(
+    `${importedReviewLocation.pathname}${importedReviewLocation.search}`,
+    "/projects/import-stale?view=overview&node=import-source",
+  );
 });
 
 test("keeps the frozen facts and evidence boundaries explicit", async () => {
@@ -100,6 +111,7 @@ test("keeps the import flow safe for Cloudflare Worker module initialization", a
   assert.match(importFlow, /AI 深度整理/);
   assert.match(importFlow, /buildLlmEnrichmentPayload/);
   assert.match(importFlow, /\/api\/tracefold\/enrich/);
+  assert.doesNotMatch(importFlow, /载入示例|Factor Factory 示例|loadDemo|setImportPhase\("demo"\)/);
   assert.match(importFlow, /const COMPANION_ORIGIN = "http:\/\/127\.0\.0\.1:8765"/);
   assert.doesNotMatch(importFlow, /https?:\/\/(?!127\.0\.0\.1:8765)[^"'`]*8765/);
   assert.match(starfield, /const STAR_COUNT = 320/);
@@ -167,27 +179,24 @@ test("projects imported conversations into a dynamic relation graph", async () =
   const domain = await readFile(new URL("../lib/tracepilot/domain.ts", import.meta.url), "utf8");
   const parser = await readFile(new URL("../lib/tracepilot/conversation-parser.ts", import.meta.url), "utf8");
   const workspace = await readFile(new URL("../features/tracepilot/workspace/Workspace.tsx", import.meta.url), "utf8");
+  const importedGraph = await readFile(new URL("../features/tracepilot/workspace/imported-graph.ts", import.meta.url), "utf8");
 
   assert.match(domain, /interface ImportedProjectAnalysis/);
   assert.match(parser, /local-rules-v1/);
   assert.match(parser, /decision[\s\S]*open_loop[\s\S]*abandoned[\s\S]*error/);
-  assert.match(workspace, /buildImportedGraph/);
+  assert.match(workspace, /from "\.\/imported-graph"/);
   assert.match(workspace, /nodes=\{importedGraph\?\.nodes\}/);
   assert.match(workspace, /edges=\{importedGraph\?\.edges\}/);
   assert.match(workspace, /stages=\{importedGraph\?\.stages\}/);
-  assert.match(workspace, /项目现状[\s\S]*当前与下一步[\s\S]*经验与避坑[\s\S]*继续工作/);
+  assert.match(importedGraph, /证据来源[\s\S]*项目模块[\s\S]*当前方向[\s\S]*后续状态/);
+  assert.match(importedGraph, /analysis\.sourceFiles/);
+  assert.match(importedGraph, /analysis\.modules/);
+  assert.match(importedGraph, /activeFindings/);
   assert.match(workspace, /id:\s*"overview",\s*label:\s*"概览"[\s\S]*id:\s*"next",\s*label:\s*"下一步"[\s\S]*id:\s*"history",\s*label:\s*"历史脉络"[\s\S]*id:\s*"sources",\s*label:\s*"来源"/);
   assert.match(workspace, /decision:\s*"当前方向"[\s\S]*open_loop:\s*"下一步"[\s\S]*abandoned:\s*"已停止方向"[\s\S]*error:\s*"已知问题"/);
-  assert.match(workspace, /id:\s*"import-source"/);
-  assert.match(workspace, /id:\s*"import-decisions"/);
-  assert.match(workspace, /id:\s*"import-open-loops"/);
-  assert.match(workspace, /id:\s*"import-review"/);
-  assert.match(workspace, /id:\s*"import-errors"/);
-  assert.match(workspace, /id:\s*"import-abandoned"/);
-  assert.match(workspace, /id:\s*"import-export"/);
-  assert.match(workspace, /id:\s*"state-direction"[\s\S]*from:\s*"import-source"[\s\S]*to:\s*"import-decisions"/);
-  assert.match(workspace, /id:\s*"state-next"[\s\S]*from:\s*"import-source"[\s\S]*to:\s*"import-open-loops"/);
-  assert.match(workspace, /id:\s*"memory-handoff"[\s\S]*from:\s*"import-review"[\s\S]*to:\s*"import-export"/);
+  assert.match(importedGraph, /sourceFor\(finding\.source/);
+  assert.match(importedGraph, /label:\s*sourceId \? meta\.edgeLabel : "未归属来源"/);
+  assert.doesNotMatch(importedGraph, /import-(?:decisions|open-loops|review|errors|abandoned|export)/);
   assert.match(workspace, /自动识别 · 待你确认/);
   assert.match(workspace, /ProjectInsightCard/);
   assert.match(workspace, /setFindingDisposition/);
@@ -196,22 +205,25 @@ test("projects imported conversations into a dynamic relation graph", async () =
   assert.match(workspace, /全部排除/);
   assert.match(workspace, /这里是交接清单，不是审批队列/);
   assert.match(workspace, /requestedView === "replay" \? "history"[\s\S]*requestedView === "open-loops" \? "next"/);
-  assert.doesNotMatch(workspace, /id:\s*"structure-(?:decisions|errors|abandoned|open)"/);
   assert.match(workspace, /本次导入已失效/);
 });
 
 test("explains the imported graph stages and selected node flow", async () => {
   const relationGraph = await readFile(new URL("../features/tracepilot/workspace/RelationGraph.tsx", import.meta.url), "utf8");
 
-  assert.match(relationGraph, /项目状态图/);
+  assert.match(relationGraph, /项目流程图/);
+  assert.match(relationGraph, /stages\.length > 0 \? "path" : "all"/);
+  assert.match(relationGraph, /label: "当前"[\s\S]*label: "结构"[\s\S]*label: "展开全部"/);
+  assert.doesNotMatch(relationGraph, /fillText\(edge\.label/);
+  assert.match(relationGraph, /if \(stages\.length === 0\)/);
   assert.match(relationGraph, /className="tp-space-stage-guides"/);
   assert.match(relationGraph, /activeStage\.index[\s\S]*activeStage\.label/);
-  assert.match(relationGraph, /流程位置/);
-  assert.match(relationGraph, /上游/);
-  assert.match(relationGraph, /下游/);
+  assert.match(relationGraph, /图中位置/);
+  assert.match(relationGraph, /依据来自/);
+  assert.match(relationGraph, /明确关联/);
   assert.match(relationGraph, /左至右阅读/);
   assert.match(relationGraph, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(relationGraph, /\.tp-space-stage-guides\s*\{[^}]*height:\s*62px/s);
+  assert.match(relationGraph, /\.tp-space-stage-guides\s*\{[^}]*height:\s*48px/s);
   assert.match(relationGraph, /background:\s*linear-gradient\(180deg,[^;]+transparent\)/s);
 });
 

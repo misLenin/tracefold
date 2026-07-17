@@ -81,16 +81,16 @@ ImportedProjectAnalysis
 
 这条链路不执行 AST、调用关系、运行行为或实现质量分析，也不生成真实依赖图。
 
-### Factor Factory 演示闭环
+### 动态项目线索筛选与交接
 
-Factor Factory 是固定演示数据，用于稳定展示：
+动态导入项目围绕真实导入结果形成一条可检查的工作流：
 
-- 高影响判断审核
-- Snapshot 状态
-- 决策回放
-- Obsidian / Agent Handoff 导出
+- 从对话、文档和项目文件中抽取带来源的待确认线索；
+- 在项目流程图和四个工作台视图中检查线索与来源的明确关联；
+- 按需纳入、排除或恢复下一步，避免要求用户逐条审批后才能继续；
+- 把当前方向、下一步、历史问题、停止方向和来源索引导出为 Obsidian Vault 或 Agent Handoff。
 
-动态导入项目不会伪装成已经完成人工审核或 Snapshot V2 发布，但可以把当前“解析草稿”导出为 Agent Handoff 或 Obsidian Vault。导出内容明确保留“待确认线索、待人工确认”的状态。
+筛选状态只决定线索是否进入交接清单，不改变它的事实成熟度。系统不会把自动识别结果伪装成已完成人工确认、发布或运行验证；导出内容继续保留“待确认线索、待人工确认”的边界。
 
 ## 2. 当前领域边界
 
@@ -135,16 +135,15 @@ idle
 idle → scanning → indexed → reading → parsing → ready
 ```
 
-Factor Factory 另有演示审核状态：
+动态项目的线索筛选状态为：
 
 ```text
-draft
-→ awaiting_review
-→ ready_to_publish
-→ snapshot_v2
+pending / 未处理
+  ├─ kept / 明确纳入交接
+  └─ ignored / 从行动清单排除
 ```
 
-当前状态保存在浏览器 `sessionStorage`，仅用于 Demo。导入项目 URL 在当前会话内可恢复；会话失效后需要重新导入。
+当前状态保存在浏览器 `sessionStorage`，仅用于当前浏览器会话。导入项目 URL 在该会话内可恢复；会话失效后需要重新导入。
 
 动态项目通过两个字段表达交接策略：
 
@@ -157,7 +156,7 @@ includeUnreviewedNextSteps = true                     # 默认值，可在下一
 
 ## 4. 动态项目导出
 
-导出构建器接受当前项目的 `ImportedProjectAnalysis`，而不是从固定演示数据推测动态项目状态：
+导出构建器基于当前项目的 `ImportedProjectAnalysis` 和当前浏览器会话中的筛选状态构建交接内容：
 
 ```text
 ImportedProjectAnalysis
@@ -185,7 +184,7 @@ ImportedProjectAnalysis
 
 - 完整对话原文和未知附加字段；
 - 规则可识别的 Token、JWT、Basic/Bearer 凭据、私钥、连接串密码和本机绝对路径；
-- 来自其他项目或 Factor Factory 的固定指标；
+- 来自当前 `projectId` 之外的项目数据、预置指标或无来源占位值；
 - 尚未发生的人工审核、发布或事实确认。
 
 凭据与路径脱敏属于多层、尽力而为的安全措施，不应被理解为完备的秘密扫描器。导出页和项目状态均要求下载后在外发或提交 GitHub 前再次人工复核。
@@ -194,7 +193,7 @@ Agent Handoff 提供下一位 AI 可读取的项目草稿、四类待确认线�
 
 `.tracepilot/` 目录与既有 schema 标识同样属于导出格式的兼容层。Tracefold v0.1 保留这些机器可读名称，使已导出的 Vault、测试和下游工具仍可读取；未来若迁移，将通过显式 schema 版本完成，而不是静默改名。
 
-工作台与导出页都使用当前路由的 `projectId`。动态项目导出入口不会跳转到 `factor-factory`，导出页也不会把固定项目 ID 写入选择格式、返回地图或下载流程。
+工作台与导出页都使用当前路由的 `projectId`。导出流程始终保持当前项目上下文，不会写入其他项目 ID，也不会在选择格式、返回地图或下载时切换项目。
 
 ## 5. 关系图投影
 
@@ -279,7 +278,7 @@ POST /api/v1/snapshots/{id}/exports
 2. 已完成只读本机对话目录和项目文件夹的“先索引、后确认读取”流程。
 3. 已完成目录硬排除、容量限制、常见凭据与用户绝对路径脱敏。
 4. 已完成动态项目的“概览、下一步、历史脉络、来源”四视图与关系图。
-5. 已完成 Factor Factory 固定数据的审核、回放和导出演示。
+5. 已完成动态项目的线索筛选、默认纳入、批量排除与来源回溯。
 6. 已完成动态项目的 Agent Handoff 与 Obsidian Vault 导出，并保持待确认状态与隐私边界。
 7. 下一步为动态项目增加逐条人工确认和决策回放。
 8. 已增加 Local Companion 的默认 Claude Code / Codex 会话自动发现、按工作目录分组和一次确认流程。

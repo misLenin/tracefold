@@ -446,7 +446,7 @@ test("preserves the Factor Factory export contract when no imported analysis is 
   assertZipMatchesRecords(obsidianPackage);
 });
 
-test("routes imported projects to their own export page without hard-coded Factor Factory IDs", async () => {
+test("routes imported projects without exposing the legacy sample project", async () => {
   const workspace = await readFile(new URL("../features/tracepilot/workspace/Workspace.tsx", import.meta.url), "utf8");
   const exportPage = await readFile(new URL("../features/tracepilot/export/ExportPage.tsx", import.meta.url), "utf8");
   const appChrome = await readFile(new URL("../features/tracepilot/AppChrome.tsx", import.meta.url), "utf8");
@@ -464,8 +464,8 @@ test("routes imported projects to their own export page without hard-coded Facto
   assert.match(exportPage, /项目专属/);
   assert.doesNotMatch(exportPage, /\/projects\/factor-factory/);
 
-  assert.match(appChrome, /const isFactorFactory = projectId === "factor-factory"/);
   assert.match(appChrome, /state\.importedAnalysis\?\.id === projectId/);
-  assert.match(appChrome, /isFactorFactory\s*\?\s*"Factor Factory"/);
-  assert.doesNotMatch(appChrome, /state\.importedAnalysis\?\.projectTitle \?\? "Factor Factory"/);
+  assert.match(appChrome, /matchingImport\.projectTitle/);
+  assert.match(appChrome, /"导入项目"/);
+  assert.doesNotMatch(appChrome, /Factor Factory|isFactorFactory|Snapshot V2/);
 });

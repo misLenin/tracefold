@@ -28,12 +28,11 @@ import type {
   ImportFindingKind,
   ImportMode,
 } from "../../../lib/tracepilot/domain";
-import { exclusions, projectFixture, sources } from "../../../lib/tracepilot/fixture";
 import { AppChrome } from "../AppChrome";
 import { isImportedAnalysis, useDemoSession } from "../demo/DemoSessionProvider";
 import { ProjectStarfield } from "./ProjectStarfield";
 
-type ImportPhase = "idle" | "scanning" | "indexed" | "reading" | "parsing" | "ready" | "demo" | "error";
+type ImportPhase = "idle" | "scanning" | "indexed" | "reading" | "parsing" | "ready" | "error";
 
 interface DirectoryPickerWindow extends Window {
   showDirectoryPicker?: (options?: {
@@ -152,14 +151,7 @@ function formatLatestActivity(value: string) {
   }).format(date);
 }
 
-const demoStageCopy: Array<{ id: Exclude<AnalysisStage, "idle" | "review_ready">; label: string; detail: string }> = [
-  { id: "reading", label: "读取来源", detail: "建立文件与消息索引" },
-  { id: "reconstructing", label: "重建结构", detail: "识别主题与项目模块" },
-  { id: "detecting", label: "抽取节点", detail: "标记决定、错误与未闭环" },
-  { id: "validating", label: "生成地图", detail: "建立关系并保留来源" },
-];
-
-const importedStageCopy: typeof demoStageCopy = [
+const importedStageCopy: Array<{ id: Exclude<AnalysisStage, "idle" | "review_ready">; label: string; detail: string }> = [
   { id: "reading", label: "整理线索", detail: "合并重复表达" },
   { id: "reconstructing", label: "恢复项目状态", detail: "整理当前方向、下一步与项目经验" },
   { id: "detecting", label: "校验来源", detail: "保留摘录与文件位置" },
@@ -192,7 +184,6 @@ export function ImportFlow() {
   const companionRequest = useRef<AbortController | null>(null);
   const {
     state,
-    toggleSource,
     confirmScope,
     setAnalysisStage,
     setImportAnalysis,
@@ -213,10 +204,8 @@ export function ImportFlow() {
   const [localDiscovery, setLocalDiscovery] = useState<LocalProjectDiscovery | null>(null);
   const [selectedLocalProjectId, setSelectedLocalProjectId] = useState<string | null>(null);
   const [useAi, setUseAi] = useState(false);
-  const step = params.get("step") === "scope" ? "scope" : "import";
   const analysis = state.importedAnalysis;
-  const selected = sources.filter((source) => state.selectedSourceIds.includes(source.id));
-  const selectedFiles = selected.reduce((total, source) => total + source.files, 0);
+  const step = params.get("step") === "scope" && analysis ? "scope" : "import";
 
   useEffect(() => () => {
     importRun.current += 1;
@@ -623,28 +612,11 @@ export function ImportFlow() {
     fileInput.current?.click();
   }
 
-  function loadDemo() {
-    importRun.current += 1;
-    companionRequest.current?.abort();
-    companionRequest.current = null;
-    setUseAi(false);
-    setPendingDirectoryScan(null);
-    setScanProgress(null);
-    setImportAnalysis(null);
-    setAutoScanState("idle");
-    setLocalDiscovery(null);
-    setSelectedLocalProjectId(null);
-    setEngaged(true);
-    setImportError("");
-    setImportPhase("demo");
-    setUploadNote("已载入 Factor Factory 示例");
-  }
-
   async function startAnalysis() {
-    if (!consent) return;
+    if (!consent || !analysis) return;
     setProcessing(true);
     let preparedAnalysis = analysis;
-    if (analysis && useAi) {
+    if (useAi) {
       setAnalysisStage("reconstructing");
       try {
         preparedAnalysis = await enrichWithAi(analysis);
@@ -657,17 +629,12 @@ export function ImportFlow() {
       setImportAnalysis(preparedAnalysis);
     }
     confirmScope();
-    const stages = analysis ? importedStageCopy : demoStageCopy;
-    for (const item of stages) {
+    for (const item of importedStageCopy) {
       setAnalysisStage(item.id);
       await new Promise((resolve) => window.setTimeout(resolve, 320));
     }
     setAnalysisStage("review_ready");
-    if (preparedAnalysis) {
-      router.push(`/projects/${preparedAnalysis.id}?view=overview&node=import-source`);
-      return;
-    }
-    router.push("/projects/factor-factory/review?case=auto-submit-policy");
+    router.push(`/projects/${preparedAnalysis.id}?view=overview&node=import-source`);
   }
 
   const visiblePhase = analysis && importPhase === "idle" ? "ready" : importPhase;
@@ -680,8 +647,8 @@ export function ImportFlow() {
     : visiblePhase === "parsing"
       ? isProjectImport ? "正在重建项目" : "正在解析对话"
       : "解析完成";
-  const activeCount = analysis ? isProjectImport ? analysis.fileCount : analysis.messageCount : projectFixture.files;
-  const analysisStages = analysis ? importedStageCopy : demoStageCopy;
+  const activeCount = analysis ? isProjectImport ? analysis.fileCount : analysis.messageCount : 0;
+  const analysisStages = importedStageCopy;
   const autoScanBusy = autoScanState === "discovering" || autoScanState === "analyzing";
   const autoScanAction = autoScanState === "discovering"
     ? "发现中"
@@ -856,7 +823,6 @@ export function ImportFlow() {
                   </div>
                 )}
               </div>
-              <button className="local-demo-link" type="button" onClick={loadDemo}>载入示例</button>
               <input
                 ref={fileInput}
                 className="visually-hidden"
@@ -978,40 +944,13 @@ export function ImportFlow() {
                   </section>
                 )}
 
-                {visiblePhase === "demo" && (
-                  <>
-                    <div className="cosmic-panel-heading"><b>Factor Factory</b><span>{uploadNote}</span></div>
-                    <details className="cosmic-source-details">
-                      <summary><span><b>来源</b></span><strong>{selectedFiles} / {projectFixture.files} 个文件</strong></summary>
-                      <div className="source-grid cosmic-source-grid">
-                        {sources.map((source) => {
-                          const checked = state.selectedSourceIds.includes(source.id);
-                          return (
-                            <button
-                              key={source.id}
-                              className={`source-card source-card--${source.tone} ${checked ? "is-selected" : ""}`}
-                              type="button"
-                              aria-pressed={checked}
-                              onClick={() => toggleSource(source.id)}
-                            >
-                              <div className="source-card-top"><span className="source-kind">{source.kind}</span><CheckMark checked={checked} /></div>
-                              <h3>{source.title}</h3>
-                              <strong>{source.countLabel}</strong>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </details>
-                  </>
-                )}
-
-                {(analysis || visiblePhase === "demo") && (
+                {analysis && (
                   <div className="cosmic-next-step">
                     <div className="cosmic-privacy-strip" role="status">
                       <span className="cosmic-privacy-signal" aria-hidden="true" />
                       <div><b>内容仅在本机处理</b><small>确认后生成可继续工作的项目状态</small></div>
                     </div>
-                    <button className="button button--primary button--large" type="button" disabled={!analysis && selectedFiles === 0} onClick={openScope}>
+                    <button className="button button--primary button--large" type="button" onClick={openScope}>
                       确认范围 <Arrow />
                     </button>
                   </div>
@@ -1024,16 +963,16 @@ export function ImportFlow() {
             <ol className="flow-steps" aria-label="项目重建流程">
               <li className="is-complete"><span>1</span><b>导入</b></li>
               <li className="is-active"><span>2</span><b>范围</b></li>
-              {analysis ? <li><span>3</span><b>概览</b></li> : <><li><span>3</span><b>确认</b></li><li><span>4</span><b>概览</b></li></>}
+              <li><span>3</span><b>概览</b></li>
             </ol>
 
             <section className="flow-content" aria-labelledby="scope-title">
               <div className="page-heading-row">
                 <div>
                   <h1 id="scope-title">确认分析范围</h1>
-                  <p>{analysis ? isProjectImport ? `${analysis.fileCount} 个文件，${analysis.findings.length} 条待确认线索。原文留在本机。` : `${analysis.messageCount} 条消息，${analysis.findings.length} 条待确认线索。原文留在本机。` : "仅分析脱敏后的相关片段，原始文件留在本机。"}</p>
+                  <p>{analysis ? isProjectImport ? `${analysis.fileCount} 个文件，${analysis.findings.length} 条待确认线索。原文留在本机。` : `${analysis.messageCount} 条消息，${analysis.findings.length} 条待确认线索。原文留在本机。` : "请先返回导入项目或对话记录。"}</p>
                 </div>
-                <div className="scope-total"><strong>{activeCount}</strong><span>{analysis ? isProjectImport ? "个文件" : "条消息" : "个文件"}</span></div>
+                <div className="scope-total"><strong>{activeCount}</strong><span>{isProjectImport ? "个文件" : "条消息"}</span></div>
               </div>
 
               <div className="scope-boundaries">
@@ -1049,7 +988,7 @@ export function ImportFlow() {
                 </section>
               </div>
 
-              {analysis ? (
+              {analysis && (
                 <details className="scope-details panel">
                   <summary><span><b>解析摘要</b><small>{analysis.formatLabel} · {formatBytes(analysis.totalBytes)}</small></span></summary>
                   <div className="scope-import-summary">
@@ -1057,14 +996,6 @@ export function ImportFlow() {
                     <span><b>{isProjectImport ? analysis.messageCount : analysis.humanMessageCount}</b> {isProjectImport ? "条可用记录" : "条人类消息"}</span>
                     <span><b>{isProjectImport ? (analysis.excludedFiles ?? 0) + (analysis.excludedDirectories ?? 0) : analysis.assistantMessageCount}</b> {isProjectImport ? "项自动排除" : "条 AI 消息"}</span>
                     <span><b>{analysis.modules.length}</b> 个主题模块</span>
-                  </div>
-                </details>
-              ) : (
-                <details className="scope-details panel">
-                  <summary><span><b>自动排除与脱敏</b><small>38,933 个文件 · 633.3 MiB 留在本机</small></span></summary>
-                  <div className="scope-table" role="table" aria-label="排除范围">
-                    <div className="scope-row scope-row--head" role="row"><span>范围</span><span>数量</span><span>大小</span><span>原因</span></div>
-                    {exclusions.map((item) => <div className="scope-row" role="row" key={item.path}><code>{item.path}</code><span>{item.files}</span><span>{item.size}</span><p>{item.reason}</p></div>)}
                   </div>
                 </details>
               )}
@@ -1096,7 +1027,7 @@ export function ImportFlow() {
               <div className="flow-footer flow-footer--simple">
                 <button className="button button--quiet" type="button" onClick={() => router.push("/projects/new?step=import")}><Arrow direction="left" /> 返回</button>
                 <button className="button button--primary button--large" type="button" disabled={!consent || processing} onClick={startAnalysis}>
-                  {processing ? useAi && analysis ? "AI 正在整理概览…" : "正在生成…" : analysis ? useAi ? "用 AI 整理项目概览" : "生成项目概览" : "开始分析"} <Arrow />
+                  {processing ? useAi ? "AI 正在整理概览…" : "正在生成…" : useAi ? "用 AI 整理项目概览" : "生成项目概览"} <Arrow />
                 </button>
               </div>
             </section>
